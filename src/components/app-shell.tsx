@@ -52,7 +52,7 @@ export function AppShell({
       {/* Mobile backdrop — blurs the content behind the drawer */}
       {open && (
         <div
-          className="absolute inset-0 z-40 bg-black/40 backdrop-blur-sm md:hidden"
+          className="fixed inset-0 z-40 bg-black/40 backdrop-blur-sm md:hidden"
           onClick={() => setOpen(false)}
           aria-hidden="true"
         />
@@ -61,11 +61,12 @@ export function AppShell({
       {/* Sidebar */}
       <aside
         className={cn(
-          // Mobile: fixed overlay drawer (80% width) that doesn't push content down
-          "absolute inset-y-0 left-0 z-50 flex w-4/5 flex-col overflow-y-auto border-border bg-background transition-transform duration-200 ease-out",
+          // Mobile: viewport-pinned drawer (80% width, full 100vh) — stays put
+          // while the page scrolls behind it.
+          "fixed inset-y-0 left-0 z-50 flex w-4/5 flex-col overflow-y-auto border-border bg-background transition-transform duration-200 ease-out",
           open ? "translate-x-0" : "-translate-x-full",
           // Desktop: static sidebar in normal flow
-          "md:static md:z-auto md:w-56 md:max-w-none md:translate-x-0 md:shrink-0 md:bg-transparent md:transition-none",
+          "md:static md:z-auto md:h-auto md:w-56 md:max-w-none md:translate-x-0 md:shrink-0 md:bg-transparent md:transition-none",
         )}
       >
         {/* Mobile drawer header */}
