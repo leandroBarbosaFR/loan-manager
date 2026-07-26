@@ -5,6 +5,7 @@ import type {
   LoanWithRelations,
   Customer,
   Installment,
+  PeriodType,
 } from "@/types/database";
 import type { LoanInput, RenegotiateInput } from "@/lib/validations";
 import {
@@ -59,6 +60,49 @@ export async function getLoan(id: string): Promise<LoanWithRelations | null> {
   return loan;
 }
 
+export interface PeriodicLoanRow {
+  id: string;
+  customer: string;
+  period_type: PeriodType;
+  outstanding: number;
+}
+
+/**
+ * Open loans that repay daily or weekly, for the dashboard. Sorted with the
+ * most recent first.
+ */
+export async function listPeriodicLoans(): Promise<PeriodicLoanRow[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("loans")
+    .select(
+      "id, period_type, total_receivable, loan_date, customer:customers(name), installments(paid_amount)",
+    )
+    .in("period_type", ["daily", "weekly"])
+    .neq("status", "paid")
+    .order("loan_date", { ascending: false });
+  if (error) throw error;
+
+  type Row = {
+    id: string;
+    period_type: PeriodType;
+    total_receivable: number;
+    customer: { name: string } | null;
+    installments: { paid_amount: number | null }[];
+  };
+  return ((data ?? []) as unknown as Row[]).map((l) => {
+    const paid = round2(
+      l.installments.reduce((s, i) => s + (i.paid_amount ?? 0), 0),
+    );
+    return {
+      id: l.id,
+      customer: l.customer?.name ?? "—",
+      period_type: l.period_type,
+      outstanding: round2(Math.max(0, l.total_receivable - paid)),
+    };
+  });
+}
+
 export async function createLoan(input: LoanInput): Promise<Loan> {
   const supabase = await createClient();
   const {
@@ -80,6 +124,7 @@ export async function createLoan(input: LoanInput): Promise<Loan> {
       total_receivable: input.total_receivable,
       loan_date: input.loan_date,
       notes: input.notes,
+      period_type: input.period_type,
       rollover_fee: rolloverFee,
       late_fee_percent: input.late_fee_percent,
       late_interest_percent_month: input.late_interest_percent_month,
@@ -123,6 +168,7 @@ export async function createLoan(input: LoanInput): Promise<Loan> {
             input.total_receivable,
             input.installment_count,
             input.first_due_date,
+            input.period_type,
           );
     const rows = planned.map((p) => ({
       owner_id: ownerId,
@@ -483,6 +529,45 @@ export async function renegotiateLoan(
   if (closeErr) throw closeErr;
 
   return newLoan;
+}
+
+/**
+ * Re-derives EVERY loan's status from its installments and persists changes in
+ * bulk. Needed because installments become overdue as time passes (not via a
+ * payment), so a loan's stored status would otherwise stay stale until its next
+ * payment. Cheap: one read + up to three grouped updates.
+ */
+export async function refreshLoanStatuses(): Promise<void> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("loans")
+    .select("id, status, installments(due_date, paid_at, status)");
+  if (error) throw error;
+
+  type Row = {
+    id: string;
+    status: Loan["status"];
+    installments: Pick<Installment, "due_date" | "paid_at" | "status">[];
+  };
+  const byTarget: Record<Loan["status"], string[]> = {
+    open: [],
+    overdue: [],
+    paid: [],
+  };
+  for (const loan of (data ?? []) as unknown as Row[]) {
+    const derived = deriveLoanStatus(loan.installments ?? []);
+    if (derived !== loan.status) byTarget[derived].push(loan.id);
+  }
+
+  for (const status of Object.keys(byTarget) as Loan["status"][]) {
+    const ids = byTarget[status];
+    if (ids.length === 0) continue;
+    const { error: updErr } = await supabase
+      .from("loans")
+      .update({ status })
+      .in("id", ids);
+    if (updErr) throw updErr;
+  }
 }
 
 export async function syncLoanStatus(loanId: string): Promise<void> {

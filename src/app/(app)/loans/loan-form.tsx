@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useMemo, useState } from "react";
+import { useActionState, useEffect, useMemo, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Select } from "@/components/ui/select";
@@ -8,9 +8,9 @@ import { FormField, FormError } from "@/components/form-field";
 import { SubmitButton } from "@/components/submit-button";
 import { UnsavedChangesGuard } from "@/components/unsaved-changes-guard";
 import type { ActionState } from "@/lib/action-state";
-import type { Customer, Loan } from "@/types/database";
+import type { Customer, Loan, PeriodType } from "@/types/database";
 import { distributeInstallments, round2 } from "@/lib/calc";
-import { formatMoney, formatDate, today, addMonths } from "@/lib/format";
+import { formatMoney, formatDate, today, addPeriod } from "@/lib/format";
 import { useT } from "@/lib/i18n/context";
 
 type Action = (prev: ActionState, formData: FormData) => Promise<ActionState>;
@@ -51,8 +51,18 @@ export function LoanForm({
   const [feePct, setFeePct] = useState(impliedFeePct(loan));
   const [rollover, setRollover] = useState(false);
   const [generate, setGenerate] = useState(false);
+  const [period, setPeriod] = useState<PeriodType>(
+    loan?.period_type ?? "monthly",
+  );
   const [count, setCount] = useState("5");
+  const [loanDate, setLoanDate] = useState(loan?.loan_date ?? today());
   const [firstDue, setFirstDue] = useState(today());
+  // Auto-set the first due date to loan date + one period (daily/weekly/monthly)
+  // until the user picks a date by hand.
+  const [firstDueTouched, setFirstDueTouched] = useState(false);
+  useEffect(() => {
+    if (!firstDueTouched) setFirstDue(addPeriod(loanDate, period, 1));
+  }, [loanDate, period, firstDueTouched]);
   // index -> raw amount string the user pinned by hand.
   const [pinned, setPinned] = useState<Record<number, string>>({});
 
@@ -62,9 +72,24 @@ export function LoanForm({
 
   const n = Math.min(Number(count) || 0, 120);
   const showInstallments = generate && n >= 1 && !!firstDue;
+  // Daily/weekly loans split the total evenly (no per-installment editing);
+  // only monthly shows the editable amounts table.
+  const isPeriodic = period !== "monthly";
+
+  // Effective total receivable:
+  //  - fee on → amount + fee %
+  //  - monthly + generating (no fee) → sum of the typed installment amounts
+  //  - daily/weekly, or no installments → typed by hand
+  const receivable = useFee
+    ? feeTotal
+    : Number(manualReceivable) || 0;
 
   const plan = useMemo(() => {
     if (!showInstallments) return [];
+    if (isPeriodic) {
+      // Daily/weekly: split the effective total evenly across the schedule.
+      return distributeInstallments(receivable, n, firstDue, {}, period);
+    }
     if (useFee) {
       // Fee drives the total; split it across installments, honouring pins.
       const fixed: Record<number, number> = {};
@@ -73,27 +98,20 @@ export function LoanForm({
         const num = Number(value);
         if (idx < n && value !== "" && Number.isFinite(num)) fixed[idx] = num;
       }
-      return distributeInstallments(feeTotal, n, firstDue, fixed);
+      return distributeInstallments(feeTotal, n, firstDue, fixed, period);
     }
     // No fee: each installment is a free amount the user types.
     return Array.from({ length: n }, (_, i) => ({
-      due_date: addMonths(firstDue, i),
+      due_date: addPeriod(firstDue, period, i),
       amount: round2(Number(pinned[i]) || 0),
     }));
-  }, [showInstallments, useFee, feeTotal, n, firstDue, pinned]);
+  }, [showInstallments, isPeriodic, receivable, useFee, feeTotal, n, firstDue, pinned, period]);
 
   const planSum = round2(plan.reduce((acc, p) => acc + p.amount, 0));
-
-  // Effective total receivable:
-  //  - fee on → amount + fee %
-  //  - no fee + generating → sum of the installment amounts
-  //  - no fee + no installments → typed by hand
-  const receivable = useFee
-    ? feeTotal
-    : showInstallments
-      ? planSum
-      : Number(manualReceivable) || 0;
-  const fee = round2(receivable - amountNum);
+  // For a monthly, no-fee schedule the total is the sum of the typed amounts.
+  const effectiveReceivable =
+    !useFee && showInstallments && !isPeriodic ? planSum : receivable;
+  const fee = round2(effectiveReceivable - amountNum);
 
   // Only meaningful with a fee, where pins can over/under-shoot the fee total.
   const sumMismatch =
@@ -163,7 +181,8 @@ export function LoanForm({
             id="loan_date"
             name="loan_date"
             type="date"
-            defaultValue={loan?.loan_date ?? today()}
+            value={loanDate}
+            onChange={(e) => setLoanDate(e.target.value)}
             required
           />
         </FormField>
@@ -176,7 +195,7 @@ export function LoanForm({
             checked={useFee}
             onChange={(e) => {
               // Switching off keeps the current computed total as the manual one.
-              if (!e.target.checked) setManualReceivable(String(receivable));
+              if (!e.target.checked) setManualReceivable(String(effectiveReceivable));
               setUseFee(e.target.checked);
             }}
             className="h-4 w-4 border-border"
@@ -191,7 +210,7 @@ export function LoanForm({
           htmlFor="fee_pct"
           hint={t("loanForm.feeHint", {
             fee: formatMoney(fee),
-            total: formatMoney(receivable),
+            total: formatMoney(effectiveReceivable),
           })}
         >
           <Input
@@ -206,8 +225,9 @@ export function LoanForm({
         </FormField>
       ) : null}
 
-      {/* Always submits the effective total receivable. */}
-      <input type="hidden" name="total_receivable" value={receivable} />
+      {/* Always submits the effective total receivable + repayment frequency. */}
+      <input type="hidden" name="total_receivable" value={effectiveReceivable} />
+      <input type="hidden" name="period_type" value={period} />
 
       <FormField
         label={t("loanForm.totalReceivable")}
@@ -217,7 +237,7 @@ export function LoanForm({
         hint={
           useFee
             ? t("loanForm.totalHintFee")
-            : showInstallments
+            : showInstallments && !isPeriodic
               ? t("loanForm.totalHintSum")
               : t("loanForm.totalHintManual")
         }
@@ -228,10 +248,16 @@ export function LoanForm({
           step="0.01"
           min="0"
           inputMode="decimal"
-          value={useFee || showInstallments ? receivable : manualReceivable}
+          value={
+            useFee || (showInstallments && !isPeriodic)
+              ? effectiveReceivable
+              : manualReceivable
+          }
           onChange={(e) => setManualReceivable(e.target.value)}
-          readOnly={useFee || showInstallments}
-          className={useFee || showInstallments ? "bg-muted" : undefined}
+          readOnly={useFee || (showInstallments && !isPeriodic)}
+          className={
+            useFee || (showInstallments && !isPeriodic) ? "bg-muted" : undefined
+          }
         />
       </FormField>
 
@@ -344,7 +370,7 @@ export function LoanForm({
                     name="first_due_date"
                     type="date"
                     value={firstDue}
-                    onChange={(e) => setFirstDue(e.target.value)}
+                    onChange={(e) => { setFirstDue(e.target.value); setFirstDueTouched(true); }}
                   />
                 </FormField>
               </div>
@@ -371,6 +397,17 @@ export function LoanForm({
 
           {generate ? (
             <>
+              <FormField label={t("loanForm.period")} htmlFor="period_select">
+                <Select
+                  id="period_select"
+                  value={period}
+                  onChange={(e) => setPeriod(e.target.value as PeriodType)}
+                >
+                  <option value="daily">{t("loanForm.periodDaily")}</option>
+                  <option value="weekly">{t("loanForm.periodWeekly")}</option>
+                  <option value="monthly">{t("loanForm.periodMonthly")}</option>
+                </Select>
+              </FormField>
               <div className="mt-4 grid grid-cols-1 gap-x-4 sm:grid-cols-2">
                 <FormField
                   label={t("loanForm.installmentCount")}
@@ -397,7 +434,7 @@ export function LoanForm({
                     name="first_due_date"
                     type="date"
                     value={firstDue}
-                    onChange={(e) => setFirstDue(e.target.value)}
+                    onChange={(e) => { setFirstDue(e.target.value); setFirstDueTouched(true); }}
                   />
                 </FormField>
               </div>
@@ -410,6 +447,27 @@ export function LoanForm({
                     value={JSON.stringify(plan)}
                   />
 
+                  {isPeriodic ? (
+                    <div className="rounded-md border border-border px-3 py-2 text-sm">
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">
+                          {t("loanForm.periodicSummary", { count: plan.length })}
+                        </span>
+                        <span className="font-medium tabular-nums">
+                          {formatMoney(planSum)}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs text-muted-foreground tabular-nums">
+                        {t("loanForm.periodicEach", {
+                          amount: formatMoney(plan[0]?.amount ?? 0),
+                        })}
+                        {" · "}
+                        {formatDate(plan[0]?.due_date ?? firstDue)} →{" "}
+                        {formatDate(plan[plan.length - 1]?.due_date ?? firstDue)}
+                      </p>
+                    </div>
+                  ) : (
+                  <>
                   <div className="mb-1 flex items-center justify-between">
                     <p className="text-xs text-muted-foreground">
                       {useFee ? t("loanForm.pinHint") : t("loanForm.freeHint")}
@@ -488,7 +546,7 @@ export function LoanForm({
                     <p className="mt-1 text-xs text-destructive">
                       {t("loanForm.mismatch", {
                         sum: formatMoney(planSum),
-                        total: formatMoney(receivable),
+                        total: formatMoney(effectiveReceivable),
                       })}{" "}
                       <button
                         type="button"
@@ -502,6 +560,8 @@ export function LoanForm({
                       </button>
                     </p>
                   ) : null}
+                  </>
+                  )}
                 </>
               ) : null}
             </>

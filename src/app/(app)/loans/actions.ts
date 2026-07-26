@@ -38,6 +38,7 @@ function parse(formData: FormData) {
     total_receivable: formData.get("total_receivable"),
     loan_date: formData.get("loan_date"),
     notes: formData.get("notes"),
+    period_type: formData.get("period_type") || undefined,
     late_fee_percent: formData.get("late_fee_percent"),
     late_interest_percent_month: formData.get("late_interest_percent_month"),
     late_daily_fee: formData.get("late_daily_fee"),

@@ -212,6 +212,11 @@ export const loanSchema = z
     total_receivable: money,
     loan_date: isoDate,
     notes: optionalText,
+    // Repayment frequency for generated installments.
+    period_type: z
+      .enum(["daily", "weekly", "monthly"])
+      .optional()
+      .default("monthly"),
     // Late penalties (optional; 0 = none).
     late_fee_percent: percent,
     late_interest_percent_month: percent,

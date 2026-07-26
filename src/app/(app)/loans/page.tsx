@@ -14,7 +14,7 @@ import {
   TableHead,
   TableCell,
 } from "@/components/ui/table";
-import { listLoans } from "@/lib/repositories/loans";
+import { listLoans, refreshLoanStatuses } from "@/lib/repositories/loans";
 import { refreshOverdueStatuses } from "@/lib/repositories/installments";
 import { formatMoney, formatDate, today } from "@/lib/format";
 import { round2, nextDueDate } from "@/lib/calc";
@@ -30,6 +30,7 @@ export default async function LoansPage({
   searchParams: Promise<{ q?: string; page?: string }>;
 }) {
   await refreshOverdueStatuses();
+  await refreshLoanStatuses();
   const { q, page } = await searchParams;
   const [all, t] = await Promise.all([listLoans(), getT()]);
 

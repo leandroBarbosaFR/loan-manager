@@ -2,7 +2,9 @@ import Link from "next/link";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { FeatureTour } from "@/components/feature-tour";
+import { DashboardList } from "@/components/dashboard-list";
 import { getDashboardStats } from "@/lib/repositories/stats";
+import { listPeriodicLoans, refreshLoanStatuses } from "@/lib/repositories/loans";
 import {
   refreshOverdueStatuses,
   listDueSoon,
@@ -92,25 +94,14 @@ function DueBucket({
       <p className={`mt-1 text-lg font-semibold tabular-nums ${valueClass}`}>
         {formatMoney(total)}
       </p>
-      {items.length === 0 ? (
-        <p className="mt-3 text-sm text-muted-foreground">{t("common.dash")}</p>
-      ) : (
-        <ul className="mt-3 space-y-0.5 text-sm">
-          {items.map((i) => (
-            <li key={i.id}>
-              <Link
-                href={`/loans/${i.loan_id}`}
-                className="-mx-2 flex items-center justify-between gap-2 rounded-md px-2 py-1 transition-colors hover:bg-muted"
-              >
-                <span className="truncate">{i.loan?.customer?.name ?? "—"}</span>
-                <span className="shrink-0 tabular-nums text-muted-foreground">
-                  {formatMoney(round2(i.amount - (i.paid_amount ?? 0)))}
-                </span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
+      <DashboardList
+        items={items.map((i) => ({
+          id: i.id,
+          href: `/loans/${i.loan_id}`,
+          name: i.loan?.customer?.name ?? "—",
+          amount: round2(i.amount - (i.paid_amount ?? 0)),
+        }))}
+      />
     </div>
   );
 }
@@ -165,21 +156,58 @@ function PeriodFilter({
   );
 }
 
+function PeriodicCard({
+  title,
+  loans,
+}: {
+  title: string;
+  loans: { id: string; customer: string; outstanding: number }[];
+}) {
+  const total = round2(loans.reduce((s, l) => s + l.outstanding, 0));
+  return (
+    <div className="rounded-lg bg-surface p-4 shadow-sm">
+      <div className="flex items-center justify-between">
+        <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+          {title}
+        </p>
+        <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium tabular-nums text-muted-foreground">
+          {loans.length}
+        </span>
+      </div>
+      <p className="mt-1 text-lg font-semibold tabular-nums text-foreground">
+        {formatMoney(total)}
+      </p>
+      <DashboardList
+        items={loans.map((l) => ({
+          id: l.id,
+          href: `/loans/${l.id}`,
+          name: l.customer,
+          amount: l.outstanding,
+        }))}
+      />
+    </div>
+  );
+}
+
 export default async function DashboardPage({
   searchParams,
 }: {
   searchParams: Promise<{ from?: string; to?: string }>;
 }) {
   await refreshOverdueStatuses();
+  await refreshLoanStatuses();
   const { from: fromRaw, to: toRaw } = await searchParams;
   const from = fromRaw && DATE_RE.test(fromRaw) ? fromRaw : undefined;
   const to = toRaw && DATE_RE.test(toRaw) ? toRaw : undefined;
 
-  const [stats, dueSoon, t] = await Promise.all([
+  const [stats, dueSoon, periodicLoans, t] = await Promise.all([
     getDashboardStats({ from, to }),
     listDueSoon(),
+    listPeriodicLoans(),
     getT(),
   ]);
+  const dailyLoans = periodicLoans.filter((l) => l.period_type === "daily");
+  const weeklyLoans = periodicLoans.filter((l) => l.period_type === "weekly");
 
   const todayStr = today();
   const d1 = addDays(todayStr, 1);
@@ -284,6 +312,25 @@ export default async function DashboardPage({
               {stats.paidLoans}
             </strong>
           </span>
+          <span className="text-border">|</span>
+          <span>
+            {t("dashboard.periodicDaily")}:{" "}
+            <strong className="font-semibold tabular-nums text-foreground">
+              {stats.dailyLoans}
+            </strong>
+          </span>
+          <span>
+            {t("dashboard.periodicWeekly")}:{" "}
+            <strong className="font-semibold tabular-nums text-foreground">
+              {stats.weeklyLoans}
+            </strong>
+          </span>
+          <span>
+            {t("dashboard.periodicMonthly")}:{" "}
+            <strong className="font-semibold tabular-nums text-foreground">
+              {stats.monthlyLoans}
+            </strong>
+          </span>
         </div>
       </div>
 
@@ -301,6 +348,24 @@ export default async function DashboardPage({
           />
         ))}
       </div>
+
+      {periodicLoans.length > 0 ? (
+        <>
+          <h2 className="mb-3 mt-8 text-sm font-medium uppercase tracking-wide text-muted-foreground">
+            {t("dashboard.periodicTitle")}
+          </h2>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <PeriodicCard
+              title={t("dashboard.periodicDaily")}
+              loans={dailyLoans}
+            />
+            <PeriodicCard
+              title={t("dashboard.periodicWeekly")}
+              loans={weeklyLoans}
+            />
+          </div>
+        </>
+      ) : null}
 
       <div className="mt-6 flex flex-wrap gap-3 text-sm text-muted-foreground">
         <span>{t("dashboard.customersCount", { count: stats.totalCustomers })}</span>

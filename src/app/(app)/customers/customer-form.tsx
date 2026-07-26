@@ -33,8 +33,12 @@ export function CustomerForm({
 }) {
   const t = useT();
   const [state, formAction] = useActionState(action, null);
-  const [referralType, setReferralType] = useState<"customer" | "other">(
-    customer?.referred_by_name ? "other" : "customer",
+  const [referralType, setReferralType] = useState<"none" | "customer" | "other">(
+    customer?.referred_by_id
+      ? "customer"
+      : customer?.referred_by_name
+        ? "other"
+        : "none",
   );
 
   return (
@@ -210,6 +214,17 @@ export function CustomerForm({
             <input
               type="radio"
               name="referral_type"
+              value="none"
+              checked={referralType === "none"}
+              onChange={() => setReferralType("none")}
+              className="accent-primary"
+            />
+            {t("customerForm.referralNone")}
+          </label>
+          <label className="inline-flex items-center gap-2">
+            <input
+              type="radio"
+              name="referral_type"
               value="customer"
               checked={referralType === "customer"}
               onChange={() => setReferralType("customer")}
@@ -238,13 +253,13 @@ export function CustomerForm({
             placeholder={t("customerForm.referredByPlaceholder")}
             clearLabel={t("common.clear")}
           />
-        ) : (
+        ) : referralType === "other" ? (
           <Input
             name="referred_by_name"
             defaultValue={customer?.referred_by_name ?? ""}
             placeholder={t("customerForm.referralOtherPlaceholder")}
           />
-        )}
+        ) : null}
         <p className="mt-1 text-xs text-muted-foreground">
           {t("customerForm.referredByHint")}
         </p>

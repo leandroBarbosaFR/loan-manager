@@ -184,6 +184,8 @@ export type Loan = {
   principal: number;
   total_receivable: number;
   loan_date: string;
+  /** Repayment frequency for generated installments. */
+  period_type: PeriodType;
   status: LoanStatus;
   notes: string | null;
   /** Recurring per-period fee for interest-only loans; null for normal loans. */
@@ -258,6 +260,7 @@ export type Database = {
           principal: number;
           total_receivable: number;
           loan_date: string;
+          period_type?: PeriodType;
           status?: LoanStatus;
           notes?: string | null;
           rollover_fee?: number | null;

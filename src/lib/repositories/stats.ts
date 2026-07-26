@@ -13,6 +13,10 @@ export interface DashboardStats {
   paidLoans: number;
   totalLoans: number;
   totalCustomers: number;
+  /** Loan counts by repayment frequency. */
+  dailyLoans: number;
+  weeklyLoans: number;
+  monthlyLoans: number;
 }
 
 /** Optional inclusive date range (YYYY-MM-DD) to scope stats by loan date. */
@@ -31,7 +35,7 @@ export async function getDashboardStats(
   // whole overview reflects one consistent period.
   let loansQuery = supabase
     .from("loans")
-    .select("id, principal, total_receivable, status");
+    .select("id, principal, total_receivable, status, period_type");
   if (range?.from) loansQuery = loansQuery.gte("loan_date", range.from);
   if (range?.to) loansQuery = loansQuery.lte("loan_date", range.to);
 
@@ -88,5 +92,8 @@ export async function getDashboardStats(
     paidLoans: loanRows.filter((l) => l.status === "paid").length,
     totalLoans: loanRows.length,
     totalCustomers: customerCount ?? 0,
+    dailyLoans: loanRows.filter((l) => l.period_type === "daily").length,
+    weeklyLoans: loanRows.filter((l) => l.period_type === "weekly").length,
+    monthlyLoans: loanRows.filter((l) => l.period_type === "monthly").length,
   };
 }

@@ -1,5 +1,10 @@
-import type { Installment, InstallmentStatus, Loan } from "@/types/database";
-import { addMonths, daysBetween, today } from "@/lib/format";
+import type {
+  Installment,
+  InstallmentStatus,
+  Loan,
+  PeriodType,
+} from "@/types/database";
+import { addMonths, addPeriod, daysBetween, today } from "@/lib/format";
 
 /** Rounds to 2 decimal places, avoiding binary float drift. */
 export function round2(n: number): number {
@@ -28,6 +33,7 @@ export function distributeInstallments(
   count: number,
   firstDueDate: string,
   fixedAmounts: Record<number, number> = {},
+  period: PeriodType = "monthly",
 ): PlannedInstallment[] {
   if (count <= 0) return [];
 
@@ -55,21 +61,23 @@ export function distributeInstallments(
   for (let i = 0; i < count; i++) {
     const pinned = fixedAmounts[i];
     const amount = pinned != null ? round2(pinned) : (amounts[i] ?? 0);
-    result.push({ due_date: addMonths(firstDueDate, i), amount });
+    result.push({ due_date: addPeriod(firstDueDate, period, i), amount });
   }
   return result;
 }
 
 /**
- * Splits `total` into `count` monthly installments starting at `firstDueDate`,
- * evenly, with the rounding remainder on the last one.
+ * Splits `total` into `count` installments starting at `firstDueDate`, evenly,
+ * with the rounding remainder on the last one. `period` spaces the due dates
+ * (daily / weekly / monthly).
  */
 export function planInstallments(
   total: number,
   count: number,
   firstDueDate: string,
+  period: PeriodType = "monthly",
 ): PlannedInstallment[] {
-  return distributeInstallments(total, count, firstDueDate);
+  return distributeInstallments(total, count, firstDueDate, {}, period);
 }
 
 /** Derives an installment's effective status, accounting for overdue dates. */
