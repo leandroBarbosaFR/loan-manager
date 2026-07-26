@@ -1,10 +1,13 @@
 import { z } from "zod";
 
+// NOTE: `.nullish()` (not `.optional()`) so a form field that isn't rendered —
+// e.g. a conditionally-shown input — yields `null` from `formData.get()` and
+// still validates as "empty" instead of failing the string check.
 const optionalText = z
   .string()
   .trim()
   .max(2000)
-  .optional()
+  .nullish()
   .transform((v) => (v && v.length > 0 ? v : null));
 
 /** Optional trimmed string that normalises empty input to null. */
@@ -13,14 +16,14 @@ const optionalShort = (max: number) =>
     .string()
     .trim()
     .max(max)
-    .optional()
+    .nullish()
     .transform((v) => (v && v.length > 0 ? v : null));
 
 /** Optional UUID reference (empty → null). */
 const optionalUuid = z
   .string()
   .trim()
-  .optional()
+  .nullish()
   .transform((v) => (v && v.length > 0 ? v : null))
   .refine(
     (v) =>
@@ -33,7 +36,7 @@ const optionalUuid = z
 const optionalDate = z
   .string()
   .trim()
-  .optional()
+  .nullish()
   .transform((v) => (v && v.length > 0 ? v : null))
   .refine((v) => v === null || /^\d{4}-\d{2}-\d{2}$/.test(v), {
     message: "Use a valid date",
