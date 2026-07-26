@@ -17,7 +17,7 @@ import {
 import { listLoans, refreshLoanStatuses } from "@/lib/repositories/loans";
 import { refreshOverdueStatuses } from "@/lib/repositories/installments";
 import { formatMoney, formatDate, today } from "@/lib/format";
-import { round2, nextDueDate } from "@/lib/calc";
+import { round2, nextDueDate, loanTotals, principalOnStreet } from "@/lib/calc";
 import { getT } from "@/lib/i18n/server";
 
 export const dynamic = "force-dynamic";
@@ -158,6 +158,16 @@ export default async function LoansPage({
                       {formatMoney(round2(loan.total_receivable - loan.principal))}
                     </dd>
                   </div>
+                  <div>
+                    <dt className="text-xs text-muted-foreground">
+                      {t("loans.colCapitalOnStreet")}
+                    </dt>
+                    <dd className="tabular-nums font-medium text-warning">
+                      {formatMoney(
+                        principalOnStreet(loan, loanTotals(loan, loan.installments)),
+                      )}
+                    </dd>
+                  </div>
                 </dl>
               </Link>
             );
@@ -177,6 +187,9 @@ export default async function LoansPage({
               </TableHead>
               <TableHead className="hidden text-right sm:table-cell">
                 {t("loans.colProfit")}
+              </TableHead>
+              <TableHead className="text-right">
+                {t("loans.colCapitalOnStreet")}
               </TableHead>
               <TableHead>{t("common.status")}</TableHead>
               <TableHead />
@@ -211,6 +224,11 @@ export default async function LoansPage({
                   </TableCell>
                   <TableCell className="hidden text-right tabular-nums sm:table-cell">
                     {formatMoney(round2(loan.total_receivable - loan.principal))}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums font-medium text-warning">
+                    {formatMoney(
+                      principalOnStreet(loan, loanTotals(loan, loan.installments)),
+                    )}
                   </TableCell>
                   <TableCell>
                     <StatusBadge status={loan.status} />

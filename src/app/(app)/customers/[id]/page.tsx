@@ -22,7 +22,7 @@ import {
 } from "@/lib/repositories/customers";
 import { listLoansByCustomer } from "@/lib/repositories/loans";
 import { deleteCustomerAction, deleteCustomerDocumentAction } from "../actions";
-import { loanTotals, round2, nextDueDate } from "@/lib/calc";
+import { loanTotals, principalOnStreet, round2, nextDueDate } from "@/lib/calc";
 import { formatMoney, formatDate } from "@/lib/format";
 import { getT } from "@/lib/i18n/server";
 
@@ -78,9 +78,10 @@ export default async function CustomerDetailPage({
         expected: round2(acc.expected + t.receivable),
         paid: round2(acc.paid + t.paid),
         outstanding: round2(acc.outstanding + t.outstanding),
+        onStreet: round2(acc.onStreet + principalOnStreet(loan, t)),
       };
     },
-    { borrowed: 0, expected: 0, paid: 0, outstanding: 0 },
+    { borrowed: 0, expected: 0, paid: 0, outstanding: 0, onStreet: 0 },
   );
 
   const deleteAction = deleteCustomerAction.bind(null, id);
@@ -215,6 +216,11 @@ export default async function CustomerDetailPage({
         <Stat
           label={t("customerDetail.outstanding")}
           value={formatMoney(totals.outstanding)}
+          emphasis="warning"
+        />
+        <Stat
+          label={t("customerDetail.capitalOnStreet")}
+          value={formatMoney(totals.onStreet)}
           emphasis="warning"
         />
       </StatGrid>

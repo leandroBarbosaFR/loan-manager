@@ -7,6 +7,7 @@ import {
   nextDueDate,
   deriveLoanStatus,
   loanTotals,
+  principalOnStreet,
   aggregatePayments,
   lateCharge,
   totalLateCharges,
@@ -195,6 +196,25 @@ describe("loanTotals", () => {
       paid: 800,
       outstanding: 400,
     });
+  });
+
+  it("principal on the street melts down proportionally as installments are paid", () => {
+    // Client's model: R$1000 lent in 5×, total R$1250 (R$250/installment).
+    const loan = { principal: 1000 };
+    // Paid 1 of 5 (250) → capital on street 800.
+    expect(
+      principalOnStreet(loan, { receivable: 1250, outstanding: 1000 }),
+    ).toBe(800);
+    // Paid 3 of 5 (750) → capital on street 400.
+    expect(
+      principalOnStreet(loan, { receivable: 1250, outstanding: 500 }),
+    ).toBe(400);
+    // Fully paid → 0.
+    expect(principalOnStreet(loan, { receivable: 1250, outstanding: 0 })).toBe(0);
+    // Nothing paid → full principal.
+    expect(
+      principalOnStreet(loan, { receivable: 1250, outstanding: 1250 }),
+    ).toBe(1000);
   });
 
   it("books a collected late charge (payment above the installment) as profit", () => {

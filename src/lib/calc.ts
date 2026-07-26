@@ -245,6 +245,20 @@ export function renegotiationPrincipal(
   return round2(Math.max(0, base - opts.discount));
 }
 
+/**
+ * Original principal still on the street for one loan: the principal scaled by
+ * the share of the receivable still unpaid (proportional amortization). Melts
+ * down as installments are paid; 0 once fully paid. Interest is not counted.
+ */
+export function principalOnStreet(
+  loan: Pick<Loan, "principal">,
+  totals: Pick<LoanTotals, "receivable" | "outstanding">,
+): number {
+  if (totals.receivable <= 0) return 0;
+  const ratio = Math.min(1, Math.max(0, totals.outstanding) / totals.receivable);
+  return round2(loan.principal * ratio);
+}
+
 export function loanTotals(
   loan: Pick<Loan, "principal" | "total_receivable">,
   installments: Pick<Installment, "amount" | "paid_amount">[],

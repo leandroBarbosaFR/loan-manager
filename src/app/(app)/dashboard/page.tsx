@@ -265,10 +265,15 @@ export default async function DashboardPage({
           </p>
           <PeriodFilter from={from} to={to} t={t} />
         </div>
-        <div className="mt-4 grid grid-cols-1 gap-x-6 gap-y-6 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-4 grid grid-cols-1 gap-x-6 gap-y-6 sm:grid-cols-2 lg:grid-cols-5">
           <Metric
             label={t("dashboard.principalLent")}
             value={formatMoney(stats.totalPrincipal)}
+          />
+          <Metric
+            label={t("dashboard.capitalOnStreet")}
+            value={formatMoney(stats.principalOnStreet)}
+            tone="warning"
           />
           <Metric
             label={t("dashboard.expectedReceivable")}

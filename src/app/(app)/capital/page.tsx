@@ -92,7 +92,7 @@ export default async function CapitalPage({
   const [stats, t] = await Promise.all([getCapitalStats(), getT()]);
 
   const available =
-    aporte != null ? round2(aporte - stats.capitalOnStreet) : null;
+    aporte != null ? round2(aporte - stats.principalOnStreet) : null;
   const hasVelocity = stats.avgDaysToPayoff != null;
 
   return (
@@ -119,7 +119,7 @@ export default async function CapitalPage({
           />
           <Metric
             label={t("capital.onStreet")}
-            value={formatMoney(stats.capitalOnStreet)}
+            value={formatMoney(stats.principalOnStreet)}
             tone="warning"
             hint={t("capital.onStreetHint")}
           />

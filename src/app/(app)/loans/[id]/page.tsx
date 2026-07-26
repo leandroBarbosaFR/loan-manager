@@ -23,6 +23,7 @@ import { listPaymentsByLoan } from "@/lib/repositories/payments";
 import { deleteLoanAction, settleLoanAction } from "../actions";
 import {
   loanTotals,
+  principalOnStreet,
   effectiveInstallmentStatus,
   lateCharge,
   totalLateCharges,
@@ -172,6 +173,11 @@ export default async function LoanDetailPage({
         <Stat
           label={t("loanDetail.outstanding")}
           value={formatMoney(totals.outstanding)}
+          emphasis="warning"
+        />
+        <Stat
+          label={t("loanDetail.capitalOnStreet")}
+          value={formatMoney(principalOnStreet(loan, totals))}
           emphasis="warning"
         />
         {hasLate ? (

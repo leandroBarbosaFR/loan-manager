@@ -8,6 +8,8 @@ export interface DashboardStats {
   totalProfit: number;
   totalCollected: number;
   outstanding: number;
+  /** Real principal still on the street (proportional amortization). */
+  principalOnStreet: number;
   openLoans: number;
   overdueLoans: number;
   paidLoans: number;
@@ -35,7 +37,9 @@ export async function getDashboardStats(
   // whole overview reflects one consistent period.
   let loansQuery = supabase
     .from("loans")
-    .select("id, principal, total_receivable, status, period_type");
+    .select(
+      "id, principal, total_receivable, status, period_type, renegotiated_to_id",
+    );
   if (range?.from) loansQuery = loansQuery.gte("loan_date", range.from);
   if (range?.to) loansQuery = loansQuery.lte("loan_date", range.to);
 
@@ -81,10 +85,25 @@ export async function getDashboardStats(
     loanRows.reduce((s, l) => s + (paidByLoan.get(l.id) ?? 0), 0),
   );
 
+  // Real principal still on the street: principal scaled by the share of each
+  // active loan's receivable still unpaid. Excludes paid / renegotiated loans.
+  const principalOnStreet = round2(
+    loanRows.reduce((s, l) => {
+      if (l.status === "paid" || l.renegotiated_to_id) return s;
+      if (l.total_receivable <= 0) return s;
+      const outstanding = Math.max(
+        0,
+        l.total_receivable - (paidByLoan.get(l.id) ?? 0),
+      );
+      return s + l.principal * Math.min(1, outstanding / l.total_receivable);
+    }, 0),
+  );
+
   return {
     totalPrincipal,
     totalReceivable,
     totalProfit: round2(totalReceivable - totalPrincipal),
+    principalOnStreet,
     totalCollected,
     outstanding: round2(totalReceivable - totalCollected),
     openLoans: loanRows.filter((l) => l.status === "open").length,

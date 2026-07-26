@@ -10,6 +10,13 @@ export interface CapitalStats {
   totalCollected: number;
   /** Net own-money still out on the street: lent − collected. */
   capitalOnStreet: number;
+  /**
+   * Real principal still on the street: each active loan's principal scaled by
+   * how much of its receivable is still outstanding (proportional amortization).
+   * This is the "capital atual na praça" — it melts down as installments are
+   * paid, unlike totalLent which stays fixed.
+   */
+  principalOnStreet: number;
   /** Share of disbursed capital already returned (0–1). */
   recoveredRatio: number;
 
@@ -49,6 +56,27 @@ export async function getCapitalStats(): Promise<CapitalStats> {
   const capitalOnStreet = round2(totalLent - totalCollected);
   const recoveredRatio = totalLent > 0 ? totalCollected / totalLent : 0;
 
+  // Real principal still on the street: for each active loan, the principal
+  // scaled by the share of its receivable still unpaid. Excludes paid loans and
+  // loans renegotiated into a new one (their capital moved to the new loan).
+  const paidByLoan = new Map<string, number>();
+  for (const i of instRows) {
+    paidByLoan.set(
+      i.loan_id,
+      (paidByLoan.get(i.loan_id) ?? 0) + (i.paid_amount ?? 0),
+    );
+  }
+  let principalOnStreet = 0;
+  for (const loan of loanRows) {
+    if (loan.status === "paid" || loan.renegotiated_to_id) continue;
+    if (loan.total_receivable <= 0) continue;
+    const paid = paidByLoan.get(loan.id) ?? 0;
+    const outstanding = Math.max(0, loan.total_receivable - paid);
+    principalOnStreet +=
+      loan.principal * Math.min(1, outstanding / loan.total_receivable);
+  }
+  principalOnStreet = round2(principalOnStreet);
+
   // Latest payment date per loan — the day that loan was fully paid off.
   const payoffByLoan = new Map<string, string>();
   for (const i of instRows) {
@@ -85,6 +113,7 @@ export async function getCapitalStats(): Promise<CapitalStats> {
       totalLent,
       totalCollected,
       capitalOnStreet,
+      principalOnStreet,
       recoveredRatio,
       completedCount,
       avgDaysToPayoff: null,
@@ -103,6 +132,7 @@ export async function getCapitalStats(): Promise<CapitalStats> {
     totalLent,
     totalCollected,
     capitalOnStreet,
+    principalOnStreet,
     recoveredRatio,
     completedCount,
     avgDaysToPayoff,
