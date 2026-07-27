@@ -3,14 +3,20 @@ import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { FeatureTour } from "@/components/feature-tour";
 import { DashboardList } from "@/components/dashboard-list";
+import { YieldCards } from "@/components/yield-cards";
 import { getDashboardStats } from "@/lib/repositories/stats";
-import { listPeriodicLoans, refreshLoanStatuses } from "@/lib/repositories/loans";
+import {
+  listPeriodicLoans,
+  listRecentLoans,
+  refreshLoanStatuses,
+  type RecentLoanRow,
+} from "@/lib/repositories/loans";
 import {
   refreshOverdueStatuses,
   listDueSoon,
 } from "@/lib/repositories/installments";
 import { round2 } from "@/lib/calc";
-import { formatMoney, formatDate, today, addDays } from "@/lib/format";
+import { formatMoney, formatDate, formatDateTime, today, addDays } from "@/lib/format";
 import type { MessageKey, Translator } from "@/lib/i18n/dictionaries";
 import type { InstallmentWithRelations } from "@/types/database";
 import { getT } from "@/lib/i18n/server";
@@ -156,6 +162,38 @@ function PeriodFilter({
   );
 }
 
+/** The 3 most recently created loans ("últimos lançamentos"). */
+function RecentLoansCard({ loans, t }: { loans: RecentLoanRow[]; t: Translator }) {
+  return (
+    <div className="max-w-md rounded-lg bg-surface p-4 shadow-sm">
+      {loans.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{t("common.dash")}</p>
+      ) : (
+        <ul className="space-y-1">
+          {loans.map((l) => (
+            <li key={l.id}>
+              <Link
+                href={`/loans/${l.id}`}
+                className="-mx-2 flex items-center justify-between gap-3 rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-muted"
+              >
+                <span className="min-w-0">
+                  <span className="block truncate font-medium">{l.customer}</span>
+                  <span className="block text-xs tabular-nums text-muted-foreground">
+                    {formatDateTime(l.created_at)}
+                  </span>
+                </span>
+                <span className="shrink-0 tabular-nums text-foreground">
+                  {formatMoney(l.principal)}
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function PeriodicCard({
   title,
   loans,
@@ -200,14 +238,21 @@ export default async function DashboardPage({
   const from = fromRaw && DATE_RE.test(fromRaw) ? fromRaw : undefined;
   const to = toRaw && DATE_RE.test(toRaw) ? toRaw : undefined;
 
-  const [stats, dueSoon, periodicLoans, t] = await Promise.all([
+  const [stats, dueSoon, periodicLoans, recentLoans, t] = await Promise.all([
     getDashboardStats({ from, to }),
     listDueSoon(),
     listPeriodicLoans(),
+    listRecentLoans(3),
     getT(),
   ]);
   const dailyLoans = periodicLoans.filter((l) => l.period_type === "daily");
   const weeklyLoans = periodicLoans.filter((l) => l.period_type === "weekly");
+
+  // "Esperado": the full scheduled profit on loans in scope (accrual).
+  // "Recebido": cash actually collected so far, above principal — floored at
+  // 0 so a loan that hasn't recovered its principal yet doesn't show negative.
+  const profitExpected = stats.totalProfit;
+  const profitReceived = round2(Math.max(0, stats.totalCollected - stats.totalPrincipal));
 
   const todayStr = today();
   const d1 = addDays(todayStr, 1);
@@ -340,6 +385,15 @@ export default async function DashboardPage({
       </div>
 
       <h2 className="mb-3 mt-8 text-sm font-medium uppercase tracking-wide text-muted-foreground">
+        {t("dashboard.yieldTitle")}
+      </h2>
+      <YieldCards
+        principal={stats.totalPrincipal}
+        profitExpected={profitExpected}
+        profitReceived={profitReceived}
+      />
+
+      <h2 className="mb-3 mt-8 text-sm font-medium uppercase tracking-wide text-muted-foreground">
         {t("dashboard.dueTitle")}
       </h2>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
@@ -353,6 +407,11 @@ export default async function DashboardPage({
           />
         ))}
       </div>
+
+      <h2 className="mb-3 mt-8 text-sm font-medium uppercase tracking-wide text-muted-foreground">
+        {t("dashboard.recentLoansTitle")}
+      </h2>
+      <RecentLoansCard loans={recentLoans} t={t} />
 
       {periodicLoans.length > 0 ? (
         <>

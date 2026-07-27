@@ -6,17 +6,29 @@ export function FilterTabs({
   param = "status",
   active,
   options,
+  preserveParams,
 }: {
   basePath: string;
   param?: string;
   active: string;
   options: { value: string; label: string; count?: number }[];
+  /** Other query params (e.g. an active search term) to keep in each tab's link. */
+  preserveParams?: Record<string, string | undefined>;
 }) {
+  const buildHref = (value: string) => {
+    const params = new URLSearchParams();
+    for (const [key, val] of Object.entries(preserveParams ?? {})) {
+      if (val) params.set(key, val);
+    }
+    if (value !== "all") params.set(param, value);
+    const qs = params.toString();
+    return qs ? `${basePath}?${qs}` : basePath;
+  };
+
   return (
     <div className="mb-4 inline-flex flex-wrap gap-1 rounded-lg bg-surface p-1 shadow-xs">
       {options.map((opt) => {
-        const href =
-          opt.value === "all" ? basePath : `${basePath}?${param}=${opt.value}`;
+        const href = buildHref(opt.value);
         const isActive = active === opt.value;
         return (
           <Link

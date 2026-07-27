@@ -1,8 +1,12 @@
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/page-header";
 import { LoanForm } from "../../loan-form";
-import { InstallmentScheduleForm } from "../../installment-schedule-form";
-import { updateLoanAction, updateScheduleAction } from "../../actions";
+import { InstallmentScheduleForm, InstallmentCountForm } from "../../installment-schedule-form";
+import {
+  updateLoanAction,
+  updateScheduleAction,
+  updateInstallmentCountAction,
+} from "../../actions";
 import { getLoan } from "@/lib/repositories/loans";
 import { listCustomers } from "@/lib/repositories/customers";
 import { getT } from "@/lib/i18n/server";
@@ -24,6 +28,7 @@ export default async function EditLoanPage({
 
   const action = updateLoanAction.bind(null, id);
   const scheduleAction = updateScheduleAction.bind(null, id);
+  const countAction = updateInstallmentCountAction.bind(null, id);
 
   return (
     <div>
@@ -41,6 +46,14 @@ export default async function EditLoanPage({
           <h2 className="mb-3 text-sm font-medium uppercase tracking-wide text-muted-foreground">
             {t("schedule.heading")}
           </h2>
+          {loan.rollover_fee == null && loan.status !== "paid" ? (
+            <InstallmentCountForm
+              action={countAction}
+              installments={loan.installments}
+              totalReceivable={loan.total_receivable}
+              periodType={loan.period_type}
+            />
+          ) : null}
           <InstallmentScheduleForm
             action={scheduleAction}
             installments={loan.installments}
