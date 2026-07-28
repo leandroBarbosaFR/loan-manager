@@ -303,6 +303,12 @@ export const installmentScheduleSchema = z.object({
 
 export type InstallmentScheduleInput = z.infer<typeof installmentScheduleSchema>;
 
+export const installmentCountSchema = z.object({
+  installment_count: z.coerce.number().int().min(1).max(120),
+});
+
+export type InstallmentCountInput = z.infer<typeof installmentCountSchema>;
+
 // ---------------------------------------------------------------------------
 // Installment payment
 // ---------------------------------------------------------------------------

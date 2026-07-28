@@ -103,6 +103,37 @@ export async function listPeriodicLoans(): Promise<PeriodicLoanRow[]> {
   });
 }
 
+export interface RecentLoanRow {
+  id: string;
+  customer: string;
+  principal: number;
+  created_at: string;
+}
+
+/**
+ * The most recently created loans ("últimos lançamentos"), for the dashboard.
+ * Excludes loans created BY a renegotiation — those carry an old balance
+ * forward rather than lending fresh money, so they'd be misleading here.
+ */
+export async function listRecentLoans(limit = 3): Promise<RecentLoanRow[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("loans")
+    .select("id, principal, created_at, customer:customers(name)")
+    .is("renegotiated_from_id", null)
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (error) throw error;
+
+  type Row = { id: string; principal: number; created_at: string; customer: { name: string } | null };
+  return ((data ?? []) as unknown as Row[]).map((l) => ({
+    id: l.id,
+    customer: l.customer?.name ?? "—",
+    principal: l.principal,
+    created_at: l.created_at,
+  }));
+}
+
 export async function createLoan(input: LoanInput): Promise<Loan> {
   const supabase = await createClient();
   const {
@@ -406,7 +437,111 @@ export async function payInterestOnly(
   await rollOverLoan(loanId, opts.nextDueDate);
 }
 
-/** Recomputes and persists a loan's status from its installments. */
+/**
+ * Changes how many installments a loan is split into. `newCount` is the
+ * TOTAL number of installments for the loan (paid + unpaid), matching what
+ * the user types in the UI.
+ *
+ * Already-paid installments (paid_at set) are never touched. Unpaid
+ * installments with NO ledger payments are deleted and replaced. Unpaid
+ * installments that already collected a PARTIAL payment are closed out at
+ * their collected amount instead of deleted — same rule `renegotiateLoan`
+ * uses — so a real payment is never lost to the `payments.installment_id`
+ * cascade delete.
+ */
+export async function updateInstallmentCount(
+  loanId: string,
+  newCount: number,
+): Promise<void> {
+  const supabase = await createClient();
+
+  const { data: loan, error: loanError } = await supabase
+    .from("loans")
+    .select("*")
+    .eq("id", loanId)
+    .single();
+  if (loanError) throw loanError;
+  if (loan.rollover_fee != null) {
+    throw new Error("Rollover loans don't have a fixed installment count.");
+  }
+  if (loan.status === "paid") {
+    throw new Error("This loan is already settled — there's nothing left to schedule.");
+  }
+
+  const { data: insts, error: instError } = await supabase
+    .from("installments")
+    .select("*")
+    .eq("loan_id", loanId);
+  if (instError) throw instError;
+  const rows = (insts ?? []) as Installment[];
+
+  const settled = rows.filter((r) => r.paid_at);
+  const partial = rows.filter((r) => !r.paid_at && (r.paid_amount ?? 0) > 0);
+  const empty = rows.filter((r) => !r.paid_at && (r.paid_amount ?? 0) <= 0);
+
+  const keptCount = settled.length + partial.length;
+  if (newCount < keptCount) {
+    throw new Error(
+      `The new count can't be lower than the ${keptCount} installments that already collected a payment.`,
+    );
+  }
+
+  const collectedTotal = round2(
+    [...settled, ...partial].reduce((s, i) => s + (i.paid_amount ?? 0), 0),
+  );
+  const outstanding = round2(Math.max(0, loan.total_receivable - collectedTotal));
+  const remainingCount = newCount - keptCount;
+  if (remainingCount === 0 && outstanding > 0) {
+    throw new Error(
+      "Increase the installment count — there is still an outstanding balance to schedule.",
+    );
+  }
+
+  // Anchor the new schedule at the earliest still-open due date (preserves
+  // the next expected payment date), falling back to today if there was none.
+  const anchor =
+    [...partial, ...empty]
+      .map((r) => r.due_date)
+      .sort((a, b) => a.localeCompare(b))[0] ?? today();
+
+  // Close out partially-paid installments at their collected amount — keeps
+  // the ledger rows and their payments intact, just like a renegotiation.
+  for (const i of partial) {
+    const { error: closeError } = await supabase
+      .from("installments")
+      .update({ amount: i.paid_amount ?? 0, paid_at: today(), status: "paid" })
+      .eq("id", i.id);
+    if (closeError) throw closeError;
+  }
+
+  // Fully unpaid installments have no payments referencing them — safe to
+  // delete and replace with the fresh plan below.
+  const emptyIds = empty.map((r) => r.id);
+  if (emptyIds.length > 0) {
+    const { error: delError } = await supabase
+      .from("installments")
+      .delete()
+      .in("id", emptyIds);
+    if (delError) throw delError;
+  }
+
+  if (remainingCount > 0) {
+    const planned = planInstallments(outstanding, remainingCount, anchor, loan.period_type);
+    const { error: insError } = await supabase.from("installments").insert(
+      planned.map((p) => ({
+        owner_id: loan.owner_id,
+        loan_id: loanId,
+        due_date: p.due_date,
+        amount: p.amount,
+        status: "pending" as const,
+      })),
+    );
+    if (insError) throw insError;
+  }
+
+  await syncLoanStatus(loanId);
+}
+
 /**
  * Renegotiates a loan: carries its outstanding balance (optionally + late
  * charges, − discount) into a NEW loan with a fresh schedule, then closes the

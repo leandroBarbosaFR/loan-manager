@@ -6,6 +6,10 @@
 
 export const LOCALE = "pt-BR";
 export const CURRENCY = "BRL";
+/** Fixed display timezone — the app is single-region (Brazil), and pinning
+ * this explicitly keeps displayed clock times correct regardless of what
+ * timezone the server process itself happens to run in. */
+export const TIMEZONE = "America/Sao_Paulo";
 
 const currencyFormatter = new Intl.NumberFormat(LOCALE, {
   style: "currency",
@@ -14,6 +18,17 @@ const currencyFormatter = new Intl.NumberFormat(LOCALE, {
 
 export function formatMoney(value: number | null | undefined): string {
   return currencyFormatter.format(value ?? 0);
+}
+
+const percentFormatter = new Intl.NumberFormat(LOCALE, {
+  style: "percent",
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
+
+/** Formats a ratio (e.g. `0.125`) as a percentage string (`"12,5%"`). */
+export function formatPercent(ratio: number | null | undefined): string {
+  return percentFormatter.format(ratio ?? 0);
 }
 
 const dateFormatter = new Intl.DateTimeFormat(LOCALE, {
@@ -30,6 +45,59 @@ export function formatDate(value: string | null | undefined): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "—";
   return dateFormatter.format(date);
+}
+
+const dateTimeFormatter = new Intl.DateTimeFormat(LOCALE, {
+  timeZone: TIMEZONE,
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+/** Formats an ISO timestamp (date + time), e.g. for `created_at` columns. */
+export function formatDateTime(value: string | null | undefined): string {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return dateTimeFormatter.format(date);
+}
+
+const brtDateFormatter = new Intl.DateTimeFormat("en-CA", {
+  timeZone: TIMEZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+/**
+ * The `YYYY-MM-DD` calendar date of an ISO timestamp, as seen in
+ * `TIMEZONE` — regardless of what timezone the server process runs in.
+ * Used to bucket timestamps (like `created_at`) into calendar day/week/
+ * month/year without the ambient-TZ trap `formatDateTime` had.
+ */
+export function toBrtDate(isoTimestamp: string): string {
+  return brtDateFormatter.format(new Date(isoTimestamp));
+}
+
+/** The Monday of the calendar week containing `isoDate`. */
+export function startOfWeek(isoDate: string): string {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  if (!y || !m || !d) return isoDate;
+  const weekday = new Date(y, m - 1, d).getDay(); // 0 = Sunday .. 6 = Saturday
+  const diffToMonday = weekday === 0 ? 6 : weekday - 1;
+  return addDays(isoDate, -diffToMonday);
+}
+
+/** The 1st day of the calendar month containing `isoDate`. */
+export function startOfMonth(isoDate: string): string {
+  return `${isoDate.slice(0, 7)}-01`;
+}
+
+/** January 1st of the calendar year containing `isoDate`. */
+export function startOfYear(isoDate: string): string {
+  return `${isoDate.slice(0, 4)}-01-01`;
 }
 
 /** Today's calendar date as `YYYY-MM-DD`. */

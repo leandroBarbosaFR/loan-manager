@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import {
   loanSchema,
   installmentScheduleSchema,
+  installmentCountSchema,
   renegotiateSchema,
 } from "@/lib/validations";
 import { zodToFieldErrors, type ActionState } from "@/lib/action-state";
@@ -15,6 +16,7 @@ import {
   rollOverLoan,
   payInterestOnly,
   renegotiateLoan,
+  updateInstallmentCount,
 } from "@/lib/repositories/loans";
 import { updateInstallmentSchedule } from "@/lib/repositories/installments";
 import { settleLoan } from "@/lib/repositories/payments";
@@ -106,6 +108,33 @@ export async function updateScheduleAction(
   await updateInstallmentSchedule(loanId, parsed.data);
   revalidatePath("/loans");
   revalidatePath(`/loans/${loanId}`);
+  revalidatePath("/installments");
+  revalidatePath("/dashboard");
+  return { ok: true };
+}
+
+export async function updateInstallmentCountAction(
+  loanId: string,
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const parsed = installmentCountSchema.safeParse({
+    installment_count: formData.get("installment_count"),
+  });
+  if (!parsed.success) return zodToFieldErrors(parsed.error);
+
+  try {
+    await updateInstallmentCount(loanId, parsed.data.installment_count);
+  } catch (e) {
+    return {
+      ok: false,
+      error: e instanceof Error ? e.message : "Could not update the installment count.",
+    };
+  }
+
+  revalidatePath("/loans");
+  revalidatePath(`/loans/${loanId}`);
+  revalidatePath(`/loans/${loanId}/edit`);
   revalidatePath("/installments");
   revalidatePath("/dashboard");
   return { ok: true };

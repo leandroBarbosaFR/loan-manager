@@ -6,6 +6,7 @@ import { EmptyState } from "@/components/empty-state";
 import { SearchInput } from "@/components/search-input";
 import { Pagination } from "@/components/pagination";
 import { FeatureTour } from "@/components/feature-tour";
+import { FilterTabs } from "@/components/filter-tabs";
 import {
   Table,
   TableHeader,
@@ -16,7 +17,15 @@ import {
 } from "@/components/ui/table";
 import { listLoans, refreshLoanStatuses } from "@/lib/repositories/loans";
 import { refreshOverdueStatuses } from "@/lib/repositories/installments";
-import { formatMoney, formatDate, today } from "@/lib/format";
+import {
+  formatMoney,
+  formatDate,
+  today,
+  toBrtDate,
+  startOfWeek,
+  startOfMonth,
+  startOfYear,
+} from "@/lib/format";
 import { round2, nextDueDate, loanTotals, principalOnStreet } from "@/lib/calc";
 import { getT } from "@/lib/i18n/server";
 
@@ -24,18 +33,24 @@ export const dynamic = "force-dynamic";
 
 const PAGE_SIZE = 20;
 
+type LoansPeriod = "all" | "daily" | "weekly" | "monthly" | "annual";
+const PERIODS: LoansPeriod[] = ["all", "daily", "weekly", "monthly", "annual"];
+
 export default async function LoansPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; page?: string }>;
+  searchParams: Promise<{ q?: string; page?: string; period?: string }>;
 }) {
   await refreshOverdueStatuses();
   await refreshLoanStatuses();
-  const { q, page } = await searchParams;
+  const { q, page, period: periodRaw } = await searchParams;
+  const period: LoansPeriod = PERIODS.includes(periodRaw as LoansPeriod)
+    ? (periodRaw as LoansPeriod)
+    : "all";
   const [all, t] = await Promise.all([listLoans(), getT()]);
 
   const query = (q ?? "").trim().toLowerCase();
-  const filtered = query
+  const searched = query
     ? all.filter((loan) => {
         const name = loan.customer?.name?.toLowerCase() ?? "";
         return (
@@ -46,11 +61,33 @@ export default async function LoansPage({
       })
     : all;
 
-  // Decorate with each loan's next payment date and sort the most urgent
-  // (soonest / overdue) first; loans with nothing outstanding go last.
+  // "Últimos lançamentos": restrict to loans created in the current
+  // calendar day/week/month/year (Brazil time, independent of the server's
+  // own timezone) — matches what "diário/semanal/mensal/anual" actually mean.
+  const todayBrt = toBrtDate(new Date().toISOString());
+  const periodStart: Record<Exclude<LoansPeriod, "all">, string> = {
+    daily: todayBrt,
+    weekly: startOfWeek(todayBrt),
+    monthly: startOfMonth(todayBrt),
+    annual: startOfYear(todayBrt),
+  };
+  const filtered =
+    period === "all"
+      ? searched
+      : searched.filter(
+          (loan) =>
+            loan.renegotiated_from_id == null &&
+            toBrtDate(loan.created_at) >= periodStart[period],
+        );
+
+  // Decorate with each loan's next payment date. With no period filter, sort
+  // by the most urgent (soonest / overdue) due date; when looking at recent
+  // launches, sort by most recently created instead — that's the point of
+  // the filter.
   const decorated = filtered
     .map((loan) => ({ loan, nextDue: nextDueDate(loan.installments) }))
     .sort((a, b) => {
+      if (period !== "all") return b.loan.created_at.localeCompare(a.loan.created_at);
       if (a.nextDue === b.nextDue) return 0;
       if (a.nextDue === null) return 1;
       if (b.nextDue === null) return -1;
@@ -66,10 +103,27 @@ export default async function LoansPage({
   const makeHref = (p: number) => {
     const params = new URLSearchParams();
     if (query) params.set("q", q!.trim());
+    if (period !== "all") params.set("period", period);
     if (p > 1) params.set("page", String(p));
     const qs = params.toString();
     return qs ? `/loans?${qs}` : "/loans";
   };
+
+  const noMatchDescription =
+    query && period !== "all"
+      ? t("loans.noMatchDescriptionBoth")
+      : period !== "all"
+        ? t("loans.noMatchDescriptionPeriod")
+        : t("loans.noMatchDescription");
+
+  const periodLabel: Record<LoansPeriod, string> = {
+    all: t("loans.periodAll"),
+    daily: t("loans.periodDaily"),
+    weekly: t("loans.periodWeekly"),
+    monthly: t("loans.periodMonthly"),
+    annual: t("loans.periodAnnual"),
+  };
+  const periodOptions = PERIODS.map((p) => ({ value: p, label: periodLabel[p] }));
 
   return (
     <div>
@@ -102,10 +156,18 @@ export default async function LoansPage({
             <SearchInput placeholder={t("loans.searchPlaceholder")} />
           </div>
 
+          <FilterTabs
+            basePath="/loans"
+            param="period"
+            active={period}
+            options={periodOptions}
+            preserveParams={{ q: q?.trim() }}
+          />
+
           {loans.length === 0 ? (
             <EmptyState
               title={t("loans.noMatchTitle")}
-              description={t("loans.noMatchDescription")}
+              description={noMatchDescription}
             />
           ) : (
             <>
