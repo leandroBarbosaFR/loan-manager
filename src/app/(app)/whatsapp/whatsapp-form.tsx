@@ -49,6 +49,43 @@ export function WhatsappForm({ settings }: { settings: WhatsappSettings | null }
 
       <p className="mb-4 text-xs text-muted-foreground">{t("whatsapp.intro")}</p>
 
+      <fieldset className="mb-4 rounded-lg bg-surface p-4 shadow-sm">
+        <legend className="px-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+          {t("whatsapp.numberSection")}
+        </legend>
+        <p className="mb-3 text-xs text-muted-foreground">
+          {t("whatsapp.numberHint")}
+        </p>
+        <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
+          <FormField label={t("whatsapp.phoneNumberId")} htmlFor="phone_number_id">
+            <Input
+              id="phone_number_id"
+              name="phone_number_id"
+              defaultValue={settings?.phone_number_id ?? ""}
+              placeholder="1234567890"
+              inputMode="numeric"
+            />
+          </FormField>
+          <FormField label={t("whatsapp.wabaId")} htmlFor="waba_id">
+            <Input
+              id="waba_id"
+              name="waba_id"
+              defaultValue={settings?.waba_id ?? ""}
+            />
+          </FormField>
+        </div>
+        <FormField label={t("whatsapp.accessToken")} htmlFor="access_token">
+          <Input
+            id="access_token"
+            name="access_token"
+            type="password"
+            defaultValue={settings?.access_token ?? ""}
+            placeholder="EAAG…"
+            autoComplete="off"
+          />
+        </FormField>
+      </fieldset>
+
       <label className="mb-4 flex items-center gap-2 text-sm font-medium">
         <input
           type="checkbox"

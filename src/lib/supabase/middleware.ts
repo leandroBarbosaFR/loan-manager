@@ -13,6 +13,9 @@ const PUBLIC_PATHS = [
   // the apple-touch-icon unauthenticated when adding to the home screen).
   "/apple-icon",
   "/icon",
+  // WhatsApp Cloud API calls this webhook unauthenticated; it verifies itself
+  // (verify token on GET, app-secret signature on POST).
+  "/api/whatsapp/webhook",
 ];
 
 /**

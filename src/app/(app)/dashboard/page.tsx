@@ -4,7 +4,9 @@ import { Button } from "@/components/ui/button";
 import { FeatureTour } from "@/components/feature-tour";
 import { DashboardList } from "@/components/dashboard-list";
 import { YieldCards } from "@/components/yield-cards";
+import { BarChart, DonutChart } from "@/components/charts";
 import { getDashboardStats } from "@/lib/repositories/stats";
+import { getDashboardInsights } from "@/lib/repositories/insights";
 import {
   listPeriodicLoans,
   listRecentLoans,
@@ -27,10 +29,12 @@ function Metric({
   label,
   value,
   tone,
+  hint,
 }: {
   label: string;
   value: string;
   tone?: "success" | "warning";
+  hint?: string;
 }) {
   const color =
     tone === "success"
@@ -46,6 +50,9 @@ function Metric({
       <p className={`mt-1.5 text-3xl font-semibold tabular-nums ${color}`}>
         {value}
       </p>
+      {hint ? (
+        <p className="mt-1 text-xs text-muted-foreground tabular-nums">{hint}</p>
+      ) : null}
     </div>
   );
 }
@@ -238,21 +245,34 @@ export default async function DashboardPage({
   const from = fromRaw && DATE_RE.test(fromRaw) ? fromRaw : undefined;
   const to = toRaw && DATE_RE.test(toRaw) ? toRaw : undefined;
 
-  const [stats, dueSoon, periodicLoans, recentLoans, t] = await Promise.all([
-    getDashboardStats({ from, to }),
-    listDueSoon(),
-    listPeriodicLoans(),
-    listRecentLoans(3),
-    getT(),
-  ]);
+  const [stats, insights, dueSoon, periodicLoans, recentLoans, t] =
+    await Promise.all([
+      getDashboardStats({ from, to }),
+      getDashboardInsights(),
+      listDueSoon(),
+      listPeriodicLoans(),
+      listRecentLoans(3),
+      getT(),
+    ]);
   const dailyLoans = periodicLoans.filter((l) => l.period_type === "daily");
   const weeklyLoans = periodicLoans.filter((l) => l.period_type === "weekly");
+
+  const MONTHS_PT = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+  const monthLabel = (ym: string) => MONTHS_PT[Number(ym.slice(5, 7)) - 1] ?? ym;
+  const statusSegments = [
+    { label: t("dashboard.paidLoans"), value: stats.paidLoans, color: "rgb(var(--color-success))" },
+    { label: t("dashboard.overdueLoans"), value: stats.overdueLoans, color: "rgb(var(--color-destructive))" },
+    { label: t("dashboard.openLoans"), value: stats.openLoans, color: "rgb(var(--color-primary))" },
+  ];
 
   // "Esperado": the full scheduled profit on loans in scope (accrual).
   // "Recebido": cash actually collected so far, above principal — floored at
   // 0 so a loan that hasn't recovered its principal yet doesn't show negative.
   const profitExpected = stats.totalProfit;
   const profitReceived = round2(Math.max(0, stats.totalCollected - stats.totalPrincipal));
+  // Split "Recebido" into the principal coming back vs interest earned, using
+  // the same proportional model as "capital na rua".
+  const capitalReceived = round2(stats.totalCollected - stats.interestReceived);
 
   const todayStr = today();
   const d1 = addDays(todayStr, 1);
@@ -328,6 +348,10 @@ export default async function DashboardPage({
             label={t("dashboard.collected")}
             value={formatMoney(stats.totalCollected)}
             tone="success"
+            hint={t("dashboard.collectedSplit", {
+              capital: formatMoney(capitalReceived),
+              interest: formatMoney(stats.interestReceived),
+            })}
           />
           <Metric
             label={t("dashboard.outstanding")}
@@ -381,6 +405,96 @@ export default async function DashboardPage({
               {stats.monthlyLoans}
             </strong>
           </span>
+        </div>
+      </div>
+
+      {/* ── Este mês ── */}
+      <h2 className="mb-3 mt-8 text-sm font-medium uppercase tracking-wide text-muted-foreground">
+        {t("dashboard.thisMonthTitle")}
+      </h2>
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <div className="rounded-xl bg-surface p-6 shadow-sm lg:col-span-1">
+          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+            {t("dashboard.wontPayThisMonth")}
+          </p>
+          <p className="mt-1.5 text-4xl font-semibold tabular-nums text-destructive">
+            {insights.atRiskCustomers}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {t("dashboard.behindCount", { count: insights.behindCustomers })}
+          </p>
+          <DashboardList
+            items={insights.atRiskList.map((c) => ({
+              id: c.customerId ?? c.name,
+              href: c.customerId ? `/customers/${c.customerId}` : "#",
+              name: c.name,
+              amount: c.amount,
+            }))}
+          />
+        </div>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 lg:col-span-2 lg:grid-rows-[auto]">
+          <div className="rounded-xl bg-surface p-6 shadow-sm">
+            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              {t("dashboard.receivedThisMonth")}
+            </p>
+            <p className="mt-1.5 text-2xl font-semibold tabular-nums text-success">
+              {formatMoney(insights.receivedThisMonth)}
+            </p>
+          </div>
+          <div className="rounded-xl bg-surface p-6 shadow-sm">
+            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              {t("dashboard.dueThisMonth")}
+            </p>
+            <p className="mt-1.5 text-2xl font-semibold tabular-nums text-foreground">
+              {formatMoney(insights.dueThisMonth)}
+            </p>
+          </div>
+          <div className="rounded-xl bg-surface p-6 shadow-sm">
+            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              {t("dashboard.overdueTotal")}
+            </p>
+            <p className="mt-1.5 text-2xl font-semibold tabular-nums text-destructive">
+              {formatMoney(insights.overdueTotal)}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* ── Gráficos ── */}
+      <h2 className="mb-3 mt-8 text-sm font-medium uppercase tracking-wide text-muted-foreground">
+        {t("dashboard.chartsTitle")}
+      </h2>
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <div className="rounded-xl bg-surface p-6 shadow-sm">
+          <p className="mb-4 text-sm font-medium text-muted-foreground">
+            {t("dashboard.chartCollections")}
+          </p>
+          <BarChart
+            data={insights.collections.map((p) => ({
+              label: monthLabel(p.month),
+              value: p.total,
+            }))}
+          />
+        </div>
+        <div className="rounded-xl bg-surface p-6 shadow-sm">
+          <p className="mb-4 text-sm font-medium text-muted-foreground">
+            {t("dashboard.chartReceivables")}
+          </p>
+          <BarChart
+            data={insights.receivables.map((p) => ({
+              label: monthLabel(p.month),
+              value: p.total,
+            }))}
+          />
+        </div>
+        <div className="rounded-xl bg-surface p-6 shadow-sm">
+          <p className="mb-4 text-sm font-medium text-muted-foreground">
+            {t("dashboard.chartStatus")}
+          </p>
+          <DonutChart
+            segments={statusSegments}
+            centerLabel={t("dashboard.chartStatusCenter")}
+          />
         </div>
       </div>
 

@@ -91,6 +91,9 @@ export const whatsappSettingsSchema = z.object({
   phrase_2d: optionalText,
   phrase_1d: optionalText,
   phrase_due: optionalText,
+  phone_number_id: optionalShort(60),
+  access_token: optionalShort(500),
+  waba_id: optionalShort(60),
 });
 
 export type WhatsappSettingsInput = z.infer<typeof whatsappSettingsSchema>;

@@ -32,6 +32,9 @@ export async function saveWhatsappSettingsAction(
     phrase_2d: formData.get("phrase_2d"),
     phrase_1d: formData.get("phrase_1d"),
     phrase_due: formData.get("phrase_due"),
+    phone_number_id: formData.get("phone_number_id"),
+    access_token: formData.get("access_token"),
+    waba_id: formData.get("waba_id"),
   });
   if (!parsed.success) return zodToFieldErrors(parsed.error);
 

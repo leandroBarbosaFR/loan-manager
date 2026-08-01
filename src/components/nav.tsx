@@ -16,6 +16,7 @@ import {
   UsersIcon,
   VehiclesIcon,
   CapitalIcon,
+  ConversationsIcon,
   type IconProps,
 } from "@/components/nav-icons";
 
@@ -31,6 +32,7 @@ const LINKS: NavLink[] = [
   { href: "/reports", key: "nav.reports", Icon: ReportsIcon },
   { href: "/calculator", key: "nav.calculator", Icon: CalculatorIcon },
   { href: "/whatsapp", key: "nav.whatsapp", Icon: WhatsappIcon },
+  { href: "/conversations", key: "nav.conversations", Icon: ConversationsIcon },
 ];
 
 const ADMIN_LINKS: NavLink[] = [

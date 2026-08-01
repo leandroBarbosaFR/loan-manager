@@ -10,6 +10,8 @@ export interface DashboardStats {
   outstanding: number;
   /** Real principal still on the street (proportional amortization). */
   principalOnStreet: number;
+  /** Interest already collected (proportional share of each payment). */
+  interestReceived: number;
   openLoans: number;
   overdueLoans: number;
   paidLoans: number;
@@ -99,11 +101,22 @@ export async function getDashboardStats(
     }, 0),
   );
 
+  // Interest collected so far: each loan's payments carry a proportional share
+  // of interest = paid × (receivable − principal) / receivable.
+  const interestReceived = round2(
+    loanRows.reduce((s, l) => {
+      if (l.total_receivable <= 0) return s;
+      const ratio = (l.total_receivable - l.principal) / l.total_receivable;
+      return s + (paidByLoan.get(l.id) ?? 0) * ratio;
+    }, 0),
+  );
+
   return {
     totalPrincipal,
     totalReceivable,
     totalProfit: round2(totalReceivable - totalPrincipal),
     principalOnStreet,
+    interestReceived,
     totalCollected,
     outstanding: round2(totalReceivable - totalCollected),
     openLoans: loanRows.filter((l) => l.status === "open").length,

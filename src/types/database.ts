@@ -44,7 +44,29 @@ export type WhatsappSettings = {
   phrase_2d: string | null;
   phrase_1d: string | null;
   phrase_due: string | null;
+  /** Per-user WhatsApp Cloud API number (optional; null → use global env). */
+  phone_number_id: string | null;
+  access_token: string | null;
+  waba_id: string | null;
   updated_at: string;
+};
+
+export type WhatsappMessageDirection = "in" | "out";
+
+export type WhatsappMessage = {
+  id: string;
+  owner_id: string;
+  customer_id: string | null;
+  wa_message_id: string | null;
+  direction: WhatsappMessageDirection;
+  wa_from: string | null;
+  wa_to: string | null;
+  phone: string | null;
+  body: string | null;
+  type: string;
+  status: string | null;
+  wa_timestamp: string | null;
+  created_at: string;
 };
 
 export type Customer = {
@@ -386,6 +408,16 @@ export type Database = {
           created_at?: string;
         };
         Update: Partial<{ status: "sent" | "failed"; error: string | null }>;
+        Relationships: [];
+      };
+      whatsapp_messages: {
+        Row: WhatsappMessage;
+        Insert: {
+          id?: string;
+          owner_id: string;
+          direction: WhatsappMessageDirection;
+        } & Partial<Omit<WhatsappMessage, "id" | "owner_id" | "direction">>;
+        Update: Partial<Omit<WhatsappMessage, "id" | "owner_id">>;
         Relationships: [];
       };
     };
