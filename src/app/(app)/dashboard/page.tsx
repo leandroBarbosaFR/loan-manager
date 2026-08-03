@@ -408,6 +408,22 @@ export default async function DashboardPage({
         </div>
       </div>
 
+      {/* ── Vencimentos próximos (right after the overview for a quick read) ── */}
+      <h2 className="mb-3 mt-8 text-sm font-medium uppercase tracking-wide text-muted-foreground">
+        {t("dashboard.dueTitle")}
+      </h2>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
+        {BUCKETS.map((b) => (
+          <DueBucket
+            key={b.key}
+            bucket={b}
+            items={bucketed[b.key]}
+            date={bucketDates[b.key]}
+            t={t}
+          />
+        ))}
+      </div>
+
       {/* ── Este mês ── */}
       <h2 className="mb-3 mt-8 text-sm font-medium uppercase tracking-wide text-muted-foreground">
         {t("dashboard.thisMonthTitle")}
@@ -506,21 +522,6 @@ export default async function DashboardPage({
         profitExpected={profitExpected}
         profitReceived={profitReceived}
       />
-
-      <h2 className="mb-3 mt-8 text-sm font-medium uppercase tracking-wide text-muted-foreground">
-        {t("dashboard.dueTitle")}
-      </h2>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
-        {BUCKETS.map((b) => (
-          <DueBucket
-            key={b.key}
-            bucket={b}
-            items={bucketed[b.key]}
-            date={bucketDates[b.key]}
-            t={t}
-          />
-        ))}
-      </div>
 
       <h2 className="mb-3 mt-8 text-sm font-medium uppercase tracking-wide text-muted-foreground">
         {t("dashboard.recentLoansTitle")}
